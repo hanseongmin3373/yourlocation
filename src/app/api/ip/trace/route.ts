@@ -147,6 +147,10 @@ export async function GET(request: NextRequest) {
       ip: queryIp,
       config: {
         ip2locationIo: hasIp2LocationIo(),
+        // 진단: "2location" 포함 환경변수 이름(값 제외) — 오타 확인용
+        ip2locationIoEnvNames: Object.keys(process.env).filter((k) =>
+          /2location/i.test(k),
+        ),
         ipinfoToken: hasIpinfoToken(),
         mylocationBackfill: isMylocationBackfillEnabled(),
         lookupAbsorb: isLookupAbsorbEnabled(),

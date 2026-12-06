@@ -12,8 +12,26 @@ import { sanitizeGeoText } from "./geo-field-sanitize";
 
 const BASE = "https://api.ip2location.io/";
 
+// 이름 오타 방지: 흔한 변형 환경변수명을 모두 허용
+const KEY_ENV_NAMES = [
+  "IP2LOCATIONIO_API_KEY",
+  "IP2LOCATION_IO_API_KEY",
+  "IP2LOCATIONIO_KEY",
+  "IP2LOCATION_IO_KEY",
+  "IP2LOCATIONIO_APIKEY",
+  "IP2LOCATION_IO_APIKEY",
+];
+
+export function resolveIp2LocationIoKey(): string {
+  for (const name of KEY_ENV_NAMES) {
+    const v = process.env[name]?.trim();
+    if (v) return v;
+  }
+  return "";
+}
+
 export function hasIp2LocationIo(): boolean {
-  return Boolean(process.env.IP2LOCATIONIO_API_KEY?.trim());
+  return Boolean(resolveIp2LocationIoKey());
 }
 
 export type Ip2LocationIoResult = {
@@ -52,7 +70,7 @@ interface Ip2LocationIoResponse {
 export async function lookupFromIp2LocationIo(
   ip: string,
 ): Promise<Ip2LocationIoResult | null> {
-  const key = process.env.IP2LOCATIONIO_API_KEY?.trim();
+  const key = resolveIp2LocationIoKey();
   if (!key) return null;
 
   try {
