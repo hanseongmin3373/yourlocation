@@ -11,6 +11,10 @@ import type { GeoLocationData } from "./types";
 const MYLOCATION_IMPORT_SOURCE = "mylocation-import";
 const PROBE_TTL_DAYS = 14;
 
+/** mylocation 서버 장애 시 짧은 백오프 (인스턴스별 서킷 브레이커) */
+const MYLOCATION_COOLDOWN_MS = 5 * 60 * 1000;
+let mylocationDownUntil = 0;
+
 function ipv4Prefix24(ip: string): string | null {
   const parts = normalizeIp(ip).split(".");
   if (parts.length !== 4) return null;
@@ -169,13 +173,26 @@ export async function tryMylocationBackfill(
   const queryIp = normalizeIp(ip);
   if (queryIp.split(".").length !== 4) return null;
 
+  // mylocation 서버가 최근 장애(503 등)였다면 잠시 건너뛴다 — 다운된 사이트
+  // 반복 호출로 매 조회에 지연이 붙는 것을 방지.
+  if (Date.now() < mylocationDownUntil) return null;
+
   if (await recentProbe(queryIp)) return null;
 
   const fetched = await fetchMylocationAddress(queryIp);
   if (!fetched.ok || !fetched.address) {
-    await recordProbe(queryIp, false, null);
+    if (fetched.transient) {
+      // 503·차단·폼 미적용 등 일시 실패: 14일 캐시하지 않고 짧게 백오프.
+      // mylocation 복구 시 자동으로 다시 조회된다.
+      mylocationDownUntil = Date.now() + MYLOCATION_COOLDOWN_MS;
+    } else {
+      // 확정 미보유(mylocation에 해당 IP 없음): 14일 캐시로 불필요한 재조회 방지.
+      await recordProbe(queryIp, false, null);
+    }
     return null;
   }
+
+  mylocationDownUntil = 0; // 정상 응답 → 서킷 브레이커 해제
 
   const parts = parseMylocationAddressParts(fetched.address);
   const coords = await geocodeAdminAddress(fetched.address, parts);

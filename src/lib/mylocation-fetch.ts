@@ -28,6 +28,8 @@ export type MylocationFetchResult = {
   ok: boolean;
   address: string | null;
   hint?: string;
+  /** mylocation 서버 장애·차단·폼 미적용 등 일시적 실패 (캐시 금지, 재시도 대상) */
+  transient?: boolean;
 };
 
 export async function fetchMylocationAddress(
@@ -36,6 +38,15 @@ export async function fetchMylocationAddress(
   try {
     const getRes = await fetch(BASE, { ...FETCH_OPTS, redirect: "follow" });
     const getHtml = await getRes.text();
+    if (!getRes.ok) {
+      // 503(앱풀 다운)·5xx·429·403 등 — mylocation 서버 문제. 캐시 금지.
+      return {
+        ok: false,
+        address: null,
+        hint: `http ${getRes.status} (get)`,
+        transient: true,
+      };
+    }
     const beforeAddr = parseLbAddr(getHtml);
     const cookie = getRes.headers.getSetCookie?.()?.join("; ") || "";
 
@@ -66,16 +77,27 @@ export async function fetchMylocationAddress(
       cache: "no-store",
     });
     const postHtml = await postRes.text();
+    if (!postRes.ok) {
+      return {
+        ok: false,
+        address: null,
+        hint: `http ${postRes.status} (post)`,
+        transient: true,
+      };
+    }
     const address = parseLbAddr(postHtml);
     const submitted =
       postHtml.includes(`value="${ip}"`) ||
       postHtml.includes(`value='${ip}'`);
 
     if (!address) {
+      // submitted=true → 폼은 적용됐으나 주소 없음 = 진짜 미보유(캐시 OK).
+      // submitted=false → 검색이 반영 안 됨 = 폼 변경·차단 가능성(캐시 금지).
       return {
         ok: false,
         address: null,
         hint: submitted ? "empty lbAddr" : "search not applied",
+        transient: !submitted,
       };
     }
     if (beforeAddr && address === beforeAddr) {
@@ -84,7 +106,7 @@ export async function fetchMylocationAddress(
 
     return { ok: true, address: cleanMylocationAddress(address) };
   } catch {
-    return { ok: false, address: null, hint: "fetch error" };
+    return { ok: false, address: null, hint: "fetch error", transient: true };
   }
 }
 
