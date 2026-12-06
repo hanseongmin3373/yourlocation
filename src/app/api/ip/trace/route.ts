@@ -13,6 +13,7 @@ import { lookupCrowdIp, isLookupAbsorbEnabled } from "@/lib/crowd-ip-db";
 import {
   hasIp2LocationIo,
   lookupFromIp2LocationIo,
+  resolveIp2LocationIoKey,
 } from "@/lib/geo-ip2location-io";
 import { fetchMylocationAddress } from "@/lib/mylocation-fetch";
 import {
@@ -121,6 +122,24 @@ export async function GET(request: NextRequest) {
     safe(() => lookupIp(queryIp)),
   ]);
 
+  // IP2Location.io 원시 응답 진단 (null 반환 원인 — 키 오류/쿼터 등 확인)
+  const ip2locIoRaw = await safe(async () => {
+    const key = resolveIp2LocationIoKey();
+    if (!key) return { skipped: "no key" };
+    const r = await fetch(
+      `https://api.ip2location.io/?key=${encodeURIComponent(key)}&ip=${encodeURIComponent(queryIp)}&format=json`,
+      { cache: "no-store" },
+    );
+    const text = await r.text();
+    let body: unknown;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      body = text.slice(0, 300);
+    }
+    return { status: r.status, body };
+  });
+
   let finalSummary: unknown = final;
   if (final && typeof final === "object" && !("error" in final)) {
     const f = final as unknown as Record<string, unknown>;
@@ -158,6 +177,7 @@ export async function GET(request: NextRequest) {
       sources: {
         crowd,
         ip2locIo,
+        ip2locIoRaw,
         mylocation,
         ipApi: summarize(ipApi),
         ipWho: summarize(ipWho),
