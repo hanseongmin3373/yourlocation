@@ -245,6 +245,10 @@ function filterKrOutliers(candidates: GeoPointCandidate[]): GeoPointCandidate[] 
       const d = haversineMeters(c.lat, c.lon, ipApi.lat, ipApi.lon);
       if (d > 20_000) return false;
     }
+    if (c.provider === "geojs") {
+      const d = haversineMeters(c.lat, c.lon, ipApi.lat, ipApi.lon);
+      if (d > 20_000) return false;
+    }
     if (c.provider === "ipinfo") {
       const d = haversineMeters(c.lat, c.lon, ipApi.lat, ipApi.lon);
       if (d > MAX_ALLOWED_ACCURACY_M) return false;

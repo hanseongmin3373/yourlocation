@@ -241,7 +241,7 @@ function buildPinpointAccuracyNote(
   return parts.join(" · ");
 }
 
-async function lookupFromIpApi(ip: string) {
+export async function lookupFromIpApi(ip: string) {
   try {
     const fields =
       "status,message,country,countryCode,regionName,city,district,zip,lat,lon,timezone,isp,org,as,query";
@@ -278,7 +278,7 @@ async function lookupFromIpApi(ip: string) {
   }
 }
 
-async function lookupFromIpWho(ip: string) {
+export async function lookupFromIpWho(ip: string) {
   try {
     const res = await fetch(
       `https://ipwho.is/${encodeURIComponent(ip)}?language=ko`,
@@ -568,13 +568,20 @@ export async function lookupIp(ip: string): Promise<GeoLocationData> {
 
   let ip2loc: Awaited<ReturnType<typeof lookupFromIp2Location>> = null;
   let ipApi: Awaited<ReturnType<typeof lookupFromIpApi>> = null;
+  let ipWho: Awaited<ReturnType<typeof lookupFromIpWho>> = null;
+  let geojs: Awaited<ReturnType<typeof lookupFromGeojs>> = null;
 
   if (ipinfo?.point) {
     ipApi = await withTimeout(lookupFromIpApi(queryIp), IP_API_MS);
   } else {
-    [ip2loc, ipApi] = await Promise.all([
+    // 무료 모드(IPINFO_TOKEN 없음): ip-api 단일 의존이 "다른 주소"의 핵심 원인.
+    // 독립 무료 소스(geojs·ipwho)를 병렬 투입해 좌표 융합 투표를 강화한다.
+    // 합의하면 구·동 정밀도↑, 불일치하면 아웃라이어 필터·spread로 시 단위로 안전 축소.
+    [ip2loc, ipApi, ipWho, geojs] = await Promise.all([
       lookupFromIp2Location(queryIp),
       withTimeout(lookupFromIpApi(queryIp), IP_API_MS),
+      withTimeout(lookupFromIpWho(queryIp), OPTIONAL_PROVIDER_MS),
+      withTimeout(lookupFromGeojs(queryIp), OPTIONAL_PROVIDER_MS),
     ]);
   }
 
@@ -620,6 +627,9 @@ export async function lookupIp(ip: string): Promise<GeoLocationData> {
   } else {
     if (ip2loc?.point) points.push(ip2loc.point);
     if (ipApi?.point) points.push(ipApi.point);
+    // 독립 무료 소스를 융합 투표에 참여시킨다 (fuseCoordinates가 합의·불일치를 처리).
+    if (geojs?.point) points.push(geojs.point);
+    if (ipWho?.point) points.push(ipWho.point);
 
     if (
       isKrEarly &&
@@ -634,19 +644,13 @@ export async function lookupIp(ip: string): Promise<GeoLocationData> {
     ) {
       const drop = points.findIndex((p) => p.provider === "ip2location");
       if (drop >= 0) points.splice(drop, 1);
-      const geojsHint = await withTimeout(
-        lookupFromGeojs(queryIp),
-        OPTIONAL_PROVIDER_MS,
-      );
-      if (geojsHint?.point) points.push(geojsHint.point);
     }
   }
 
-  let ipWho: Awaited<ReturnType<typeof lookupFromIpWho>> = null;
-  let geojs: Awaited<ReturnType<typeof lookupFromGeojs>> = null;
-
   if (points.length === 0) {
-    [ipWho, geojs] = await lookupSupplementalProviders(queryIp);
+    if (!ipWho && !geojs) {
+      [ipWho, geojs] = await lookupSupplementalProviders(queryIp);
+    }
     if (geojs?.point) points.push(geojs.point);
     if (ipWho?.point && !isKrEarly) points.push(ipWho.point);
   }
