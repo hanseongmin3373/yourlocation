@@ -56,6 +56,7 @@ import {
 } from "./ipinfo-kr";
 import { createMemoryCache } from "./memory-cache";
 import { resolveAddressFromCoords, geocodeSigunguCenter } from "./kakao-geocode";
+import { detectVpnHosting } from "./vpn-detect";
 import type { GeoLocationData } from "./types";
 
 const IP_LOOKUP_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -1079,6 +1080,26 @@ export async function lookupIp(ip: string): Promise<GeoLocationData> {
   sido = sanitizeGeoText(sido) || undefined;
   sigungu = sanitizeGeoText(sigungu) || undefined;
 
+  // VPN·데이터센터 휴리스틱 (무료 ipinfo는 프라이버시 플래그 미제공).
+  // 법적 증거용: VPN/호스팅 IP는 실제 위치가 아니므로 반드시 표시.
+  const vpnHeuristic = detectVpnHosting({
+    isp: partial.isp,
+    org: partial.org,
+    as: partial.as,
+  });
+  const flaggedVpn = Boolean(meta?.isAnonymous) || vpnHeuristic.isVpn;
+  const flaggedHosting = Boolean(meta?.isHosting) || vpnHeuristic.isHosting;
+  if (
+    (vpnHeuristic.isVpn || vpnHeuristic.isHosting) &&
+    !meta?.isAnonymous &&
+    !meta?.isHosting
+  ) {
+    const warn = vpnHeuristic.isVpn
+      ? `⚠️ ${vpnHeuristic.provider || "VPN"} — VPN·프록시 추정, 실제 위치 아님`
+      : `⚠️ ${vpnHeuristic.provider || "데이터센터"} — 데이터센터/호스팅 IP, 실제 사용자 위치 아닐 수 있음`;
+    accuracyNote = `${warn} · ${accuracyNote}`;
+  }
+
   const ipResult: GeoLocationData = {
     ip: queryIp,
     country: partial.country || (isKr ? "대한민국" : ""),
@@ -1111,15 +1132,17 @@ export async function lookupIp(ip: string): Promise<GeoLocationData> {
         ...(ispCorrectionId ? ["isp-correction"] : []),
       ]),
     ],
-    isVpn: meta?.isAnonymous,
+    isVpn: flaggedVpn || undefined,
     isMobile: meta?.isMobile,
-    isHosting: meta?.isHosting,
+    isHosting: flaggedHosting || undefined,
     isAnycast: meta?.isAnycast,
     isSatellite: meta?.isSatellite,
     isProxy: meta?.isProxy,
     isTor: meta?.isTor,
     isRelay: meta?.isRelay,
-    privacyServiceName: meta?.privacyServiceName,
+    privacyServiceName:
+      meta?.privacyServiceName ||
+      (vpnHeuristic.isVpn ? vpnHeuristic.provider : undefined),
     mobileCarrier: meta?.mobileCarrier,
     mobileMcc: meta?.mobileMcc,
     mobileMnc: meta?.mobileMnc,
@@ -1135,7 +1158,7 @@ export async function lookupIp(ip: string): Promise<GeoLocationData> {
     networkFlags: meta?.networkFlags,
     precisionScore,
     confidenceLevel:
-      meta?.isAnonymous || meta?.isHosting || meta?.isAnycast
+      flaggedVpn || flaggedHosting || meta?.isAnycast
         ? "low"
         : accuracyTier === "high"
           ? "high"
