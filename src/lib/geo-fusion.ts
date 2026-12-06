@@ -32,6 +32,7 @@ export type FuseOptions = {
 
 const PROVIDER_WEIGHT: Record<string, number> = {
   ipinfo: 18,
+  "ip2location-io": 8,
   ip2location: 4,
   "ip-api": 6,
   geojs: 7,

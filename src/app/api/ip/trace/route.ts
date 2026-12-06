@@ -10,6 +10,10 @@ import { lookupFromGeojs, lookupFromDbIp } from "@/lib/geo-supplementary";
 import { lookupFromIp2Location } from "@/lib/geo-ip2location";
 import { hasIpinfoToken, lookupFromIpinfo } from "@/lib/geo-ipinfo";
 import { lookupCrowdIp, isLookupAbsorbEnabled } from "@/lib/crowd-ip-db";
+import {
+  hasIp2LocationIo,
+  lookupFromIp2LocationIo,
+} from "@/lib/geo-ip2location-io";
 import { fetchMylocationAddress } from "@/lib/mylocation-fetch";
 import {
   parseMylocationAddressParts,
@@ -86,6 +90,7 @@ export async function GET(request: NextRequest) {
     ipWho,
     geojs,
     ip2location,
+    ip2locIo,
     dbip,
     ipinfo,
     final,
@@ -104,6 +109,11 @@ export async function GET(request: NextRequest) {
     safe(() => lookupFromIpWho(queryIp)),
     safe(() => lookupFromGeojs(queryIp)),
     safe(() => lookupFromIp2Location(queryIp)),
+    safe(() =>
+      hasIp2LocationIo()
+        ? lookupFromIp2LocationIo(queryIp)
+        : Promise.resolve(null),
+    ),
     safe(() => lookupFromDbIp(queryIp)),
     safe(() =>
       hasIpinfoToken() ? lookupFromIpinfo(queryIp) : Promise.resolve(null),
@@ -136,12 +146,14 @@ export async function GET(request: NextRequest) {
     {
       ip: queryIp,
       config: {
+        ip2locationIo: hasIp2LocationIo(),
         ipinfoToken: hasIpinfoToken(),
         mylocationBackfill: isMylocationBackfillEnabled(),
         lookupAbsorb: isLookupAbsorbEnabled(),
       },
       sources: {
         crowd,
+        ip2locIo,
         mylocation,
         ipApi: summarize(ipApi),
         ipWho: summarize(ipWho),

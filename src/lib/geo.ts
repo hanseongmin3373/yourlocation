@@ -57,6 +57,10 @@ import {
 import { createMemoryCache } from "./memory-cache";
 import { resolveAddressFromCoords, geocodeSigunguCenter } from "./kakao-geocode";
 import { detectVpnHosting } from "./vpn-detect";
+import {
+  hasIp2LocationIo,
+  lookupFromIp2LocationIo,
+} from "./geo-ip2location-io";
 import type { GeoLocationData } from "./types";
 
 const IP_LOOKUP_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -558,12 +562,15 @@ export async function lookupIp(ip: string): Promise<GeoLocationData> {
 
   const ipinfoPrimary = hasIpinfoToken();
 
-  const [ipinfo, dbIpHint, kisaWhois] = await Promise.all([
+  const [ipinfo, dbIpHint, kisaWhois, ip2locIo] = await Promise.all([
     ipinfoPrimary
       ? withTimeout(lookupFromIpinfo(queryIp), IPINFO_LOOKUP_MS)
       : Promise.resolve(null),
     withTimeout(lookupFromDbIp(queryIp), DB_IP_LOOKUP_MS),
     withTimeout(lookupKisaWhois(queryIp), KISA_WHOIS_MS),
+    hasIp2LocationIo()
+      ? withTimeout(lookupFromIp2LocationIo(queryIp), 2000)
+      : Promise.resolve(null),
   ]);
   const dbIp = dbIpHint;
 
@@ -647,6 +654,9 @@ export async function lookupIp(ip: string): Promise<GeoLocationData> {
       if (drop >= 0) points.splice(drop, 1);
     }
   }
+
+  // IP2Location.io 좌표를 융합 투표에 투입 (한국 시/구 보강 소스)
+  if (ip2locIo?.point) points.push(ip2locIo.point);
 
   if (points.length === 0) {
     if (!ipWho && !geojs) {
@@ -874,7 +884,7 @@ export async function lookupIp(ip: string): Promise<GeoLocationData> {
       trustedSigungu,
       trustedSido: mapRegionToKorean(trustedSido) || trustedSido,
       district: sanitizeGeoText(
-        ispDistrictHint || ip2locDistrict || ipApiDistrict,
+        ispDistrictHint || ip2locIo?.district || ip2locDistrict || ipApiDistrict,
       ),
       kisaAddress: kisaWhois?.address,
       kisaOrg: kisaWhois?.orgName,
@@ -1087,16 +1097,20 @@ export async function lookupIp(ip: string): Promise<GeoLocationData> {
     org: partial.org,
     as: partial.as,
   });
-  const flaggedVpn = Boolean(meta?.isAnonymous) || vpnHeuristic.isVpn;
+  const flaggedVpn =
+    Boolean(meta?.isAnonymous) ||
+    vpnHeuristic.isVpn ||
+    Boolean(ip2locIo?.isProxy);
   const flaggedHosting = Boolean(meta?.isHosting) || vpnHeuristic.isHosting;
   if (
-    (vpnHeuristic.isVpn || vpnHeuristic.isHosting) &&
+    (vpnHeuristic.isVpn || vpnHeuristic.isHosting || ip2locIo?.isProxy) &&
     !meta?.isAnonymous &&
     !meta?.isHosting
   ) {
-    const warn = vpnHeuristic.isVpn
-      ? `⚠️ ${vpnHeuristic.provider || "VPN"} — VPN·프록시 추정, 실제 위치 아님`
-      : `⚠️ ${vpnHeuristic.provider || "데이터센터"} — 데이터센터/호스팅 IP, 실제 사용자 위치 아닐 수 있음`;
+    const warn =
+      vpnHeuristic.isVpn || ip2locIo?.isProxy
+        ? `⚠️ ${vpnHeuristic.provider || ip2locIo?.proxyType || "VPN"} — VPN·프록시 추정, 실제 위치 아님`
+        : `⚠️ ${vpnHeuristic.provider || "데이터센터"} — 데이터센터/호스팅 IP, 실제 사용자 위치 아닐 수 있음`;
     accuracyNote = `${warn} · ${accuracyNote}`;
   }
 
@@ -1129,6 +1143,7 @@ export async function lookupIp(ip: string): Promise<GeoLocationData> {
         ...(kisaWhois ? ["kisa-whois"] : []),
         ...(dbIp ? ["db-ip"] : []),
         ...(ip2loc ? ["ip2location"] : []),
+        ...(ip2locIo ? ["ip2location-io"] : []),
         ...(ispCorrectionId ? ["isp-correction"] : []),
       ]),
     ],
