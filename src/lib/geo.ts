@@ -57,6 +57,11 @@ import {
 import { createMemoryCache } from "./memory-cache";
 import { resolveAddressFromCoords, geocodeSigunguCenter } from "./kakao-geocode";
 import { detectVpnHosting } from "./vpn-detect";
+import {
+  hasNcpGeolocation,
+  lookupFromNcpGeolocation,
+  type NcpGeoResult,
+} from "./geo-ncp";
 import type { GeoLocationData } from "./types";
 
 const IP_LOOKUP_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -68,6 +73,7 @@ const DB_IP_LOOKUP_MS = 1500;
 const CROWD_LOOKUP_MS = 1400;
 const MYLOCATION_BACKFILL_MS = 5200;
 const IP_API_MS = 2200;
+const NCP_LOOKUP_MS = 1500;
 
 async function withTimeout<T>(
   promise: Promise<T | null>,
@@ -515,6 +521,91 @@ function resolveKrTrustedCity(
   );
 }
 
+/** NCP GeoLocation 응답 → 표시용 결과 (한국 시/군/구/동 직접 구성) */
+async function buildNcpResult(
+  ip: string,
+  ncp: NcpGeoResult,
+): Promise<GeoLocationData | null> {
+  const sido = ncp.sido;
+  const sigungu = ncp.sigungu;
+  const dong = ncp.dong;
+  if (!sigungu) return null;
+
+  let lat = ncp.lat;
+  let lon = ncp.lon;
+  if ((lat == null || lon == null) && sido) {
+    const center = await geocodeSigunguCenter(sido, sigungu);
+    if (center) {
+      lat = center.lat;
+      lon = center.lon;
+    }
+  }
+  if (lat == null || lon == null) return null;
+
+  const hasDong = Boolean(dong);
+  const policy = applyDualAccuracyPolicy({
+    baseAccuracyM: hasDong ? 400 : 1500,
+    trustGeoCity: true,
+    addressAligned: true,
+    hasDong,
+    resolvedDong: dong,
+  });
+
+  const vpnHeuristic = detectVpnHosting({ isp: ncp.net });
+  let accuracyNote = hasDong
+    ? "네이버 GeoLocation — 행정동 단위"
+    : "네이버 GeoLocation — 시·군·구 단위";
+  if (vpnHeuristic.isVpn || vpnHeuristic.isHosting) {
+    const warn = vpnHeuristic.isVpn
+      ? `⚠️ ${vpnHeuristic.provider || "VPN"} — VPN·프록시 추정, 실제 위치 아님`
+      : `⚠️ ${vpnHeuristic.provider || "데이터센터"} — 데이터센터/호스팅 IP`;
+    accuracyNote = `${warn} · ${accuracyNote}`;
+  }
+
+  const showDong = policy.showDong && hasDong;
+  const address =
+    buildDistrictAddress({ sido, sigungu, dong, includeDong: showDong }) ||
+    [sido, sigungu, dong].filter(Boolean).join(" ");
+
+  return {
+    ip: normalizeIp(ip),
+    country: "대한민국",
+    countryCode: "KR",
+    region: sido || "",
+    city: sigungu || "",
+    zip: "",
+    lat,
+    lon,
+    timezone: "Asia/Seoul",
+    isp: ncp.net || "",
+    org: "",
+    as: "",
+    address,
+    dong: showDong ? dong : undefined,
+    sido,
+    sigungu,
+    accuracyM: policy.displayAccuracyM,
+    accuracyTier: policy.tier,
+    locationSource: "ip",
+    accuracyNote,
+    geoProvider: "ncp-geolocation",
+    geoSources: ["ncp-geolocation"],
+    isVpn: vpnHeuristic.isVpn || undefined,
+    isHosting: vpnHeuristic.isHosting || undefined,
+    privacyServiceName: vpnHeuristic.isVpn ? vpnHeuristic.provider : undefined,
+    precisionScore: hasDong ? 86 : 74,
+    confidenceLevel:
+      vpnHeuristic.isVpn || vpnHeuristic.isHosting
+        ? "low"
+        : policy.tier === "high"
+          ? "high"
+          : "medium",
+    addressSource: "ncp-geolocation",
+    expertMode: true,
+    exactPin: false,
+  };
+}
+
 /** 초정밀 IP → 위치 조회 */
 export async function lookupIp(ip: string): Promise<GeoLocationData> {
   if (isPrivateIp(ip)) {
@@ -554,6 +645,19 @@ export async function lookupIp(ip: string): Promise<GeoLocationData> {
   if (cached) {
     logLookupPerf(`${queryIp} (cache)`, startedAt);
     return enforceZeroErrorPolicy(cached);
+  }
+
+  // 네이버 클라우드 GeoLocation — 한국 IP 1차 소스 (시/군/구/동 직접 제공).
+  // 한국 유선 IP는 여기서 바로 확정. 모바일·VPN·외국은 반환 안 되므로 GeoIP로 fall-through.
+  if (hasNcpGeolocation()) {
+    const ncp = await withTimeout(
+      lookupFromNcpGeolocation(queryIp),
+      NCP_LOOKUP_MS,
+    );
+    if (ncp && ncp.isKr && ncp.sigungu) {
+      const built = await buildNcpResult(queryIp, ncp);
+      if (built) return cacheAndReturn(queryIp, built, startedAt);
+    }
   }
 
   const ipinfoPrimary = hasIpinfoToken();

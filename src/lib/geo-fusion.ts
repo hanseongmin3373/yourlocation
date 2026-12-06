@@ -31,6 +31,7 @@ export type FuseOptions = {
 };
 
 const PROVIDER_WEIGHT: Record<string, number> = {
+  ncp: 20,
   ipinfo: 18,
   ip2location: 4,
   "ip-api": 6,

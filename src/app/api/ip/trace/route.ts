@@ -10,6 +10,7 @@ import { lookupFromGeojs, lookupFromDbIp } from "@/lib/geo-supplementary";
 import { lookupFromIp2Location } from "@/lib/geo-ip2location";
 import { hasIpinfoToken, lookupFromIpinfo } from "@/lib/geo-ipinfo";
 import { lookupCrowdIp, isLookupAbsorbEnabled } from "@/lib/crowd-ip-db";
+import { hasNcpGeolocation, lookupFromNcpGeolocation } from "@/lib/geo-ncp";
 import { fetchMylocationAddress } from "@/lib/mylocation-fetch";
 import {
   parseMylocationAddressParts,
@@ -81,6 +82,7 @@ export async function GET(request: NextRequest) {
 
   const [
     crowd,
+    ncp,
     mylocation,
     ipApi,
     ipWho,
@@ -91,6 +93,11 @@ export async function GET(request: NextRequest) {
     final,
   ] = await Promise.all([
     safe(() => lookupCrowdIp(queryIp)),
+    safe(() =>
+      hasNcpGeolocation()
+        ? lookupFromNcpGeolocation(queryIp)
+        : Promise.resolve(null),
+    ),
     safe(async () => {
       const r = await fetchMylocationAddress(queryIp);
       return {
@@ -136,12 +143,14 @@ export async function GET(request: NextRequest) {
     {
       ip: queryIp,
       config: {
+        ncpGeolocation: hasNcpGeolocation(),
         ipinfoToken: hasIpinfoToken(),
         mylocationBackfill: isMylocationBackfillEnabled(),
         lookupAbsorb: isLookupAbsorbEnabled(),
       },
       sources: {
         crowd,
+        ncp,
         mylocation,
         ipApi: summarize(ipApi),
         ipWho: summarize(ipWho),
