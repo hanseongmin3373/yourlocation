@@ -166,6 +166,12 @@ export async function GET(request: NextRequest) {
       ip: queryIp,
       config: {
         ip2locationIo: hasIp2LocationIo(),
+        ip2locationIoKeyInfo: (() => {
+          const k = resolveIp2LocationIoKey();
+          return k
+            ? { len: k.length, prefix: k.slice(0, 4), suffix: k.slice(-4) }
+            : null;
+        })(),
         // 진단: "2location" 포함 환경변수 이름(값 제외) — 오타 확인용
         ip2locationIoEnvNames: Object.keys(process.env).filter((k) =>
           /2location/i.test(k),
