@@ -947,7 +947,7 @@ function shouldAbsorbLookup(data: GeoLocationData): boolean {
   if (data.geoProvider === "crowd-db" || data.locationSource === "crowd") {
     return false;
   }
-  if (data.isVpn || data.isHosting || data.isAnycast) return false;
+  if (data.isVpn || data.isHosting || data.isAnycast || data.isMobile) return false;
   if (!data.sigungu && !data.city) return false;
 
   const score = data.precisionScore ?? 0;

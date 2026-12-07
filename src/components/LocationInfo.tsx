@@ -147,6 +147,23 @@ export default function LocationInfo({
         </div>
       )}
 
+      {data.isMobile && !isVpn && (
+        <div
+          role="alert"
+          className="mb-4 rounded-xl border-2 border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950"
+        >
+          <p className="font-bold">
+            📱 모바일(셀룰러) IP
+            {data.mobileCarrier ? ` — ${data.mobileCarrier}` : ""}
+          </p>
+          <p className="mt-1 text-xs text-amber-800">
+            휴대폰 데이터(LTE·5G) IP는 통신사 게이트웨이를 통해 전국 단위로
+            재할당·공유됩니다. 표시된 위치는 참고용이며 실제 접속자의 거주지·관할과
+            다를 수 있어, 고소장 등 관할 특정 용도에는 적합하지 않습니다.
+          </p>
+        </div>
+      )}
+
       {data.accuracyM != null && data.accuracyM > 0 && !precise && (
         <div className="mb-4 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-950">
           <p className="font-semibold">

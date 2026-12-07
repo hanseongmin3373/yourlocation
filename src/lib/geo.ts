@@ -120,6 +120,20 @@ function normalizeGuForFast(name: string): string {
   return name.replace(/\s+/g, "").replace(/(특별시|광역시|특별자치시|시|군|구)$/g, "");
 }
 
+/**
+ * 저비용 사전필터 — ISP 문자열이 '명백한 유선'이면 모바일 확인(ip-api) 호출을 생략해
+ * crowd-db 히트의 빠른 경로를 유지한다. 유선 키워드만 매칭하므로 오탐(모바일 오분류)은
+ * 발생하지 않는다. 미스(실제 모바일인데 빠른 경로로 샘)는 ip-api 미호출 → 경고 미표시일
+ * 뿐 주소는 그대로이므로 안전(= 기존 동작). 최종 모바일 판정은 ip-api.mobile이 권위.
+ */
+function isClearlyFixedLineIsp(isp?: string, org?: string): boolean {
+  const s = `${isp || ""} ${org || ""}`.toLowerCase();
+  if (!s.trim()) return false;
+  return /broadband|브로드밴드|kornet|코넷|dacom|데이콤|hanaro|하나로|powercom|파워콤|유선|fiber|기가|giga/.test(
+    s,
+  );
+}
+
 /** crowd DB 미스 시 ISP /24 보정 (시·군·구 누락·저신뢰만) */
 function enhanceCrowdWithIspCorrection(data: GeoLocationData): GeoLocationData {
   if (data.geoProvider !== "crowd-db" || data.exactPin || data.userVerified) {
@@ -211,6 +225,7 @@ interface IpApiResponse {
   isp?: string;
   org?: string;
   as?: string;
+  mobile?: boolean;
   query?: string;
 }
 
@@ -249,7 +264,7 @@ function buildPinpointAccuracyNote(
 export async function lookupFromIpApi(ip: string) {
   try {
     const fields =
-      "status,message,country,countryCode,regionName,city,district,zip,lat,lon,timezone,isp,org,as,query";
+      "status,message,country,countryCode,regionName,city,district,zip,lat,lon,timezone,isp,org,as,mobile,query";
     const res = await fetch(
       `http://ip-api.com/json/${encodeURIComponent(ip)}?lang=ko&fields=${fields}`,
       FETCH_OPTS,
@@ -262,20 +277,23 @@ export async function lookupFromIpApi(ip: string) {
     }
 
     return {
-      data: sanitizeGeoFields({
-        country: json.country || "",
-        countryCode: json.countryCode || "",
-        region: json.regionName || "",
-        city: json.city || "",
-        zip: json.zip || "",
-        lat: json.lat,
-        lon: json.lon,
-        timezone: json.timezone || "",
-        isp: json.isp || "",
-        org: json.org || "",
-        as: json.as || "",
-        district: json.district || "",
-      }) as Partial<GeoLocationData> & { district?: string },
+      data: {
+        ...(sanitizeGeoFields({
+          country: json.country || "",
+          countryCode: json.countryCode || "",
+          region: json.regionName || "",
+          city: json.city || "",
+          zip: json.zip || "",
+          lat: json.lat,
+          lon: json.lon,
+          timezone: json.timezone || "",
+          isp: json.isp || "",
+          org: json.org || "",
+          as: json.as || "",
+          district: json.district || "",
+        }) as Partial<GeoLocationData> & { district?: string }),
+        isMobile: Boolean(json.mobile),
+      },
       point: toGeoCandidate(json.lat, json.lon, "ip-api")!,
     };
   } catch {
@@ -531,12 +549,27 @@ export async function lookupIp(ip: string): Promise<GeoLocationData> {
   // 등록 DB는 캐시보다 항상 우선 (Vercel 다중 인스턴스·등록 전 GeoIP 캐시 잔존 방지)
   const crowd = await withTimeout(lookupCrowdIp(queryIp), CROWD_LOOKUP_MS);
   if (crowd) {
-    if (!crowd.isp) {
+    // ISP 보강 + 모바일 판정: '명백한 유선'이 아니면 ip-api로 확인한다.
+    // 모바일(셀룰러) IP는 통신사 게이트웨이를 통해 전국 단위로 재할당·공유되므로
+    // 등록 주소라도 '오차 없음'으로 단정하면 안 된다(관할 특정 오류 방지).
+    // ip-api 실패/타임아웃 시엔 모바일 미표시 = 기존 동작으로 fail-open.
+    const needHint =
+      !crowd.isp || !isClearlyFixedLineIsp(crowd.isp, crowd.org);
+    if (needHint) {
       const ipApiHint = await withTimeout(lookupFromIpApi(queryIp), IP_API_MS);
-      if (ipApiHint?.data?.isp) {
-        crowd.isp = ipApiHint.data.isp;
-        crowd.org = ipApiHint.data.org || "";
-        crowd.as = ipApiHint.data.as || "";
+      if (ipApiHint?.data) {
+        if (!crowd.isp && ipApiHint.data.isp) {
+          crowd.isp = ipApiHint.data.isp;
+          crowd.org = ipApiHint.data.org || "";
+          crowd.as = ipApiHint.data.as || "";
+        }
+        if (ipApiHint.data.isMobile) {
+          crowd.isMobile = true;
+          if (!crowd.mobileCarrier) {
+            crowd.mobileCarrier =
+              ipApiHint.data.isp || crowd.isp || undefined;
+          }
+        }
       }
     }
     return cacheAndReturn(
@@ -1175,7 +1208,7 @@ export async function lookupIp(ip: string): Promise<GeoLocationData> {
       ]),
     ],
     isVpn: flaggedVpn || undefined,
-    isMobile: meta?.isMobile,
+    isMobile: meta?.isMobile || ipApi?.data?.isMobile || undefined,
     isHosting: flaggedHosting || undefined,
     isAnycast: meta?.isAnycast,
     isSatellite: meta?.isSatellite,
@@ -1185,7 +1218,9 @@ export async function lookupIp(ip: string): Promise<GeoLocationData> {
     privacyServiceName:
       meta?.privacyServiceName ||
       (vpnHeuristic.isVpn ? vpnHeuristic.provider : undefined),
-    mobileCarrier: meta?.mobileCarrier,
+    mobileCarrier:
+      meta?.mobileCarrier ||
+      ((meta?.isMobile || ipApi?.data?.isMobile) ? ipApi?.data?.isp : undefined),
     mobileMcc: meta?.mobileMcc,
     mobileMnc: meta?.mobileMnc,
     asType: meta?.asType,

@@ -210,7 +210,42 @@ export function formatDistrictLocationLabel(data: {
  * - userVerified: 오차 없음 (도로명·단일 핀)
  * - 그 외: 동·구 추정 + 오차 원
  */
-export function enforceZeroErrorPolicy(data: GeoLocationData): GeoLocationData {
+/**
+ * 모바일(셀룰러) IP 캐비엇 — isMobile일 때만 동작.
+ * 휴대폰 데이터 IP는 통신사 게이트웨이를 통해 전국 단위로 재할당·공유되므로
+ * 등록 주소라도 '오차 없음'으로 단정할 수 없다. 표시 좌표(최선의 추정)는 유지하되
+ * userVerified를 해제하고 신뢰도를 low로 낮춘 뒤, 관할 특정 부적합 경고를 노트에 부착한다.
+ * 유선 IP(isMobile=false/미설정)에는 영향이 없다.
+ */
+export function applyMobileCaveat(data: GeoLocationData): GeoLocationData {
+  if (!data.isMobile) return data;
+
+  const carrier = data.mobileCarrier?.trim();
+  const label = carrier ? `모바일(${carrier})` : "모바일(셀룰러)";
+
+  const flags = data.networkFlags ? [...data.networkFlags] : [];
+  if (!flags.includes("mobile")) flags.push("mobile");
+
+  const wasRegistered =
+    Boolean(data.userVerified) ||
+    data.geoProvider === "crowd-db" ||
+    data.locationSource === "crowd";
+
+  const note = wasRegistered
+    ? `⚠ ${label} IP · 표시 주소는 과거 등록 기준입니다. 휴대폰 데이터 IP는 전국 단위로 재할당·이동되어 현재 접속자의 실제 위치·관할과 다를 수 있습니다.`
+    : `⚠ ${label} IP · 휴대폰 데이터 IP는 전국 단위로 재할당·이동되어 위치 추정 신뢰도가 낮습니다. 관할(고소장) 특정 용도로는 사용하지 마세요.`;
+
+  return {
+    ...data,
+    // 모바일은 '확인된 위치'가 아니므로 오차 없음 배지 해제 (지도 핀은 유지)
+    userVerified: undefined,
+    networkFlags: flags,
+    confidenceLevel: "low",
+    accuracyNote: note,
+  };
+}
+
+function enforceZeroErrorPolicyInner(data: GeoLocationData): GeoLocationData {
   if (data.userVerified) {
     return {
       ...data,
@@ -328,13 +363,23 @@ export function enforceZeroErrorPolicy(data: GeoLocationData): GeoLocationData {
   };
 }
 
-/** 오차 없음 표시 — 사용자가 주소를 직접 확인한 경우만 */
+/**
+ * 공개 관문 — 모든 조회 경로(crowd·backfill·융합·cache)가 거친다.
+ * 기존 '오차 없음' 정책을 적용한 뒤 모바일 캐비엇을 덧씌운다.
+ */
+export function enforceZeroErrorPolicy(data: GeoLocationData): GeoLocationData {
+  return applyMobileCaveat(enforceZeroErrorPolicyInner(data));
+}
+
+/** 오차 없음 표시 — 사용자가 주소를 직접 확인한 경우만 (모바일 IP는 제외) */
 export function isPreciseLocation(data: {
   exactPin?: boolean;
   accuracyM?: number;
   locationSource?: string;
   userVerified?: boolean;
+  isMobile?: boolean;
 }): boolean {
+  if (data.isMobile) return false;
   return Boolean(data.userVerified);
 }
 
