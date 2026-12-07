@@ -862,6 +862,33 @@ export async function lookupIp(ip: string): Promise<GeoLocationData> {
       prefetchedCoords = await resolveAddressFromCoords(anchorLat, anchorLon);
     }
 
+    // [정합성 보정 — 필수] 지도 핀(좌표)과 행정구역 표기는 반드시 일치해야 한다.
+    // db-ip 등 GeoIP가 준 trustedSigungu가 실제 좌표의 카카오 시군구와 다르면
+    // (예: 좌표는 강원특별자치도 원주시인데 db-ip가 "성남시"라고 반환 → 강원+성남
+    //  이라는 불가능한 조합), 지도에 찍히는 좌표가 실제 위치이므로 좌표의 카카오
+    // 시/군/구를 신뢰한다. ISP 수작업 보정(큐레이션)은 예외로 그대로 둔다.
+    if (
+      !ispCorrectionId &&
+      prefetchedCoords?.sido &&
+      prefetchedCoords?.sigungu &&
+      trustedSigungu
+    ) {
+      const a = normalizeGuName(
+        mapCityToKorean(trustedSigungu) || trustedSigungu,
+      );
+      const b = normalizeGuName(prefetchedCoords.sigungu);
+      // 서로 포함관계가 아니면(예: 성남 vs 원주) = 명백히 다른 지역 → 좌표 신뢰.
+      // 포함관계면(예: 성남 ⊂ 성남시분당) 같은 지역의 상세화이므로 건드리지 않음.
+      const trulyDifferent = Boolean(a && b && !a.includes(b) && !b.includes(a));
+      if (trulyDifferent) {
+        trustedSigungu = prefetchedCoords.sigungu;
+        trustedSido = prefetchedCoords.sido;
+        ispDistrictHint = prefetchedCoords.dong || undefined;
+        trustGeoCity = false;
+        cityHintOverridesCoords = false;
+      }
+    }
+
     const allowRoadAddress = meta?.allowRoadHint ?? false;
     const ipApiDistrict = (ipApi?.data as { district?: string } | undefined)
       ?.district;
