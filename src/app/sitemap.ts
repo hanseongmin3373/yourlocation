@@ -1,42 +1,68 @@
 import type { MetadataRoute } from "next";
+import { SITE_URL } from "@/lib/seo";
+import { LANDING_USE_CASES } from "@/lib/landing/use-cases";
+import { LANDING_ISPS } from "@/lib/landing/isps";
 
+/**
+ * 동적 sitemap — 정적 페이지 + 랜딩(용도·ISP)을 자동 포함.
+ * 랜딩을 추가하면 데이터만 넣어도 sitemap에 자동 반영된다.
+ */
 export default function sitemap(): MetadataRoute.Sitemap {
-  return [
+  const now = new Date();
+
+  const staticPages: MetadataRoute.Sitemap = [
+    { url: SITE_URL, lastModified: now, changeFrequency: "weekly", priority: 1 },
     {
-      url: "https://yourlocation.co.kr",
-      lastModified: new Date(),
+      url: `${SITE_URL}/ip-location`,
+      lastModified: now,
       changeFrequency: "weekly",
-      priority: 1,
+      priority: 0.9,
     },
     {
-      url: "https://yourlocation.co.kr/dns",
-      lastModified: new Date(),
+      url: `${SITE_URL}/dns`,
+      lastModified: now,
       changeFrequency: "monthly",
-      priority: 0.8,
+      priority: 0.7,
     },
     {
-      url: "https://yourlocation.co.kr/ping",
-      lastModified: new Date(),
+      url: `${SITE_URL}/ping`,
+      lastModified: now,
       changeFrequency: "monthly",
-      priority: 0.8,
+      priority: 0.7,
     },
     {
-      url: "https://yourlocation.co.kr/isp",
-      lastModified: new Date(),
+      url: `${SITE_URL}/isp`,
+      lastModified: now,
       changeFrequency: "monthly",
-      priority: 0.8,
+      priority: 0.7,
     },
     {
-      url: "https://yourlocation.co.kr/legal/terms",
-      lastModified: new Date(),
+      url: `${SITE_URL}/legal/terms`,
+      lastModified: now,
       changeFrequency: "yearly",
       priority: 0.3,
     },
     {
-      url: "https://yourlocation.co.kr/legal/privacy",
-      lastModified: new Date(),
+      url: `${SITE_URL}/legal/privacy`,
+      lastModified: now,
       changeFrequency: "yearly",
       priority: 0.3,
     },
   ];
+
+  const useCases: MetadataRoute.Sitemap = LANDING_USE_CASES.map((e) => ({
+    url: `${SITE_URL}/ip-location/${e.slug}`,
+    lastModified: new Date(e.updated),
+    changeFrequency: "monthly",
+    priority: 0.8,
+  }));
+
+  const isps: MetadataRoute.Sitemap = LANDING_ISPS.map((e) => ({
+    url: `${SITE_URL}/isp/${e.slug}`,
+    lastModified: new Date(e.updated),
+    changeFrequency: "monthly",
+    priority: 0.8,
+  }));
+
+  return [...staticPages, ...useCases, ...isps];
 }

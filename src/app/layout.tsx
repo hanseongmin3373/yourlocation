@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import { websiteLd, organizationLd } from "@/lib/structured-data";
 
 const siteUrl = "https://yourlocation.co.kr";
 
@@ -49,9 +50,6 @@ export const metadata: Metadata = {
     title: "YourLocation - IP 위치 조회",
     description:
       "IP 주소로 위치를 조회하고 위도·경도, 주소, 카카오맵으로 확인하세요.",
-  },
-  alternates: {
-    canonical: siteUrl,
   },
   category: "technology",
 };
@@ -105,6 +103,12 @@ export default function RootLayout({
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        />
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify([websiteLd(), organizationLd()]),
+          }}
         />
       </head>
       <body className="antialiased">{children}</body>

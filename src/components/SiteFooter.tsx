@@ -9,6 +9,26 @@ type SiteFooterProps = {
 export default function SiteFooter({ onEraseData }: SiteFooterProps) {
   return (
     <footer className="border-t border-slate-200 py-6 text-center text-xs text-slate-400">
+      <nav
+        aria-label="주요 페이지"
+        className="mb-3 flex flex-wrap items-center justify-center gap-x-3 gap-y-1"
+      >
+        <Link href="/ip-location" className="font-medium text-slate-500 hover:text-slate-700">
+          IP 위치 가이드
+        </Link>
+        <span aria-hidden="true">·</span>
+        <Link href="/dns" className="hover:text-slate-600">
+          DNS 조회
+        </Link>
+        <span aria-hidden="true">·</span>
+        <Link href="/ping" className="hover:text-slate-600">
+          Ping 테스트
+        </Link>
+        <span aria-hidden="true">·</span>
+        <Link href="/isp" className="hover:text-slate-600">
+          ISP 조회
+        </Link>
+      </nav>
       <div className="mb-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
         <Link href="/legal/terms" className="hover:text-slate-600">
           이용약관
