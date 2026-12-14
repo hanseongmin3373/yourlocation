@@ -8,7 +8,7 @@ export const metadata: Metadata = buildMetadata({
   path: "/legal/privacy",
 });
 
-const EFFECTIVE_DATE = "2025년 6월 11일";
+const EFFECTIVE_DATE = "2026년 12월 14일";
 
 export default function PrivacyPage() {
   return (
@@ -60,6 +60,21 @@ export default function PrivacyPage() {
               </li>
             </ul>
           </div>
+          <div>
+            <h3 className="font-semibold text-slate-800">
+              GPS 위치 정보 이용에 동의한 경우 (회원·비회원)
+            </h3>
+            <ul className="mt-1 list-disc space-y-1 pl-5">
+              <li>
+                동의한 접속 IP 주소, 동의 일시, 동의한 안내문 버전 (같은 IP에서
+                동의를 다시 묻지 않기 위한 목적)
+              </li>
+              <li>
+                GPS 좌표(위도·경도)는 주소 변환에만 이용하며 비회원은 저장하지
+                않음 (회원은 위 조회 이력에 포함)
+              </li>
+            </ul>
+          </div>
         </div>
       </section>
 
@@ -78,6 +93,9 @@ export default function PrivacyPage() {
             조회 이력 기능)
           </li>
           <li>비회원 일일 조회 횟수 제한 (100회/일)</li>
+          <li>
+            GPS 위치 정보 이용 동의 여부 확인 (동의한 IP에서 재동의 절차 생략)
+          </li>
           <li>서비스 운영, 장애 대응, 부정 이용 방지</li>
         </ul>
       </section>
@@ -93,6 +111,10 @@ export default function PrivacyPage() {
           <li>
             비회원 조회 횟수 기록: 해당 일자가 지나면 더 이상 이용하지 않으며,
             정기적으로 정리
+          </li>
+          <li>
+            GPS 위치 정보 이용 동의 기록: 동의 철회 시(홈 화면 &lsquo;내 IP 등록
+            삭제&rsquo;) 지체 없이 파기
           </li>
         </ul>
       </section>
