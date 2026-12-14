@@ -48,6 +48,23 @@ import type { GeoLocationData, MapPosition, PoliceStationInfo } from "@/lib/type
 
 const REGISTER_DISMISS_KEY = "yourlocation_register_dismissed";
 const DB_REFRESH_KEY = "yourlocation_db_refreshed";
+const GPS_DECLINED_KEY = "yourlocation_gps_declined";
+
+function sessionDeclined(): boolean {
+  try {
+    return sessionStorage.getItem(GPS_DECLINED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function markSessionDeclined(): void {
+  try {
+    sessionStorage.setItem(GPS_DECLINED_KEY, "1");
+  } catch {
+    // ignore
+  }
+}
 
 type HomePageProps = {
   /** 서버에서 렌더한 SEO 본문(설명·FAQ·내부 링크) — 정보 패널 하단에 표시 */
@@ -97,7 +114,8 @@ export default function HomePage({ initialIp = "", guide }: HomePageProps) {
   /** 접속 직후 미리 받아 둔 서버 동의 여부 (버튼 클릭 시 대기 없이 판단) */
   const serverConsentRef = useRef<Promise<boolean> | null>(null);
 
-  const requestGpsConsent = useCallback(async (): Promise<boolean> => {
+  const requestGpsConsent = useCallback(
+    async (opts?: { auto?: boolean }): Promise<boolean> => {
     const ip = consentIpRef.current;
     if (sessionGpsConsent.current || hasLocalGpsConsent(ip)) return true;
     const onServer = await (serverConsentRef.current ?? fetchServerGpsConsent(ip));
@@ -105,18 +123,24 @@ export default function HomePage({ initialIp = "", guide }: HomePageProps) {
       sessionGpsConsent.current = true;
       return true;
     }
+    // 자동 팝업은 이번 세션에 '동의 안 함'을 눌렀으면 다시 띄우지 않음 (버튼은 항상 띄움)
+    if (opts?.auto && sessionDeclined()) return false;
     // 이 IP에서 처음 — 팝업으로 동의를 받는다
     return new Promise<boolean>((resolve) => {
       gpsConsentResolve.current?.(false);
       gpsConsentResolve.current = resolve;
       setGpsConsentOpen(true);
     });
-  }, []);
+    },
+    [],
+  );
 
   const answerGpsConsent = useCallback((agreed: boolean) => {
     if (agreed) {
       sessionGpsConsent.current = true;
       void saveGpsConsent(consentIpRef.current);
+    } else {
+      markSessionDeclined();
     }
     setGpsConsentOpen(false);
     gpsConsentResolve.current?.(agreed);
@@ -220,11 +244,13 @@ export default function HomePage({ initialIp = "", guide }: HomePageProps) {
   );
 
   const loadGpsOverlay = useCallback(
-    async (ip: string) => {
+    async (ip: string, opts?: { auto?: boolean }) => {
       setGpsLoading(true);
-      setError(null);
+      if (!opts?.auto) setError(null);
       try {
         const result = await resolveGpsOverlay(ip);
+        // 자동 GPS 도중 사용자가 검색했으면 검색 결과를 덮어쓰지 않음
+        if (opts?.auto && userSearchedRef.current) return result.data;
         gpsAppliedRef.current = true;
         applyLocation(result.data, result.remaining);
         setResolvedVia("gps");
@@ -527,6 +553,20 @@ export default function HomePage({ initialIp = "", guide }: HomePageProps) {
           serverConsentRef.current = fetchServerGpsConsent(ip);
         }
 
+        // 접속하면 자동으로: 처음 IP는 동의 팝업 → 동의 시 GPS,
+        // 이미 동의한 IP는 팝업 없이 바로 GPS. (IP 조회와 동시에 진행)
+        if (typeof navigator !== "undefined" && navigator.geolocation) {
+          void (async () => {
+            const agreed = await requestGpsConsent({ auto: true });
+            if (!agreed || cancelled || userSearchedRef.current) return;
+            try {
+              await loadGpsOverlay(ip, { auto: true });
+            } catch {
+              // GPS 거부·실패 — IP 위치는 그대로 표시
+            }
+          })();
+        }
+
         const registered = getLocationConsent() === "registered";
 
         // 검색창은 잠그지 않는다(loading 미사용) — 결과 패널만 로딩 표시
@@ -574,7 +614,7 @@ export default function HomePage({ initialIp = "", guide }: HomePageProps) {
     return () => {
       cancelled = true;
     };
-  }, [applyLocation, initialIp]);
+  }, [applyLocation, initialIp, loadGpsOverlay, requestGpsConsent]);
 
   const isPrecise = Boolean(locationData && isPreciseLocation(locationData));
   const accuracyExceeded =
