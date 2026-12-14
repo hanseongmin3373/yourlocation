@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
+import { buildMetadata } from "@/lib/seo";
 import LegalPageLayout from "@/components/LegalPageLayout";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildMetadata({
   title: "이용약관",
   description: "YourLocation IP 위치 조회 서비스 이용약관",
-};
+  path: "/legal/terms",
+});
 
 const EFFECTIVE_DATE = "2025년 6월 11일";
 

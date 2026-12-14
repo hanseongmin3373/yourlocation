@@ -4,6 +4,22 @@ import type { Metadata } from "next";
 export const SITE_URL = "https://yourlocation.co.kr";
 export const SITE_NAME = "YourLocation";
 
+/**
+ * 사이트맵 기본 페이지(홈·도구·약관)의 최종 수정일.
+ * 내용을 실제로 바꿀 때만 갱신한다 — 매 요청마다 '지금'을 넣으면
+ * 검색엔진이 lastmod 값을 신뢰하지 않게 된다.
+ */
+export const SITE_CONTENT_UPDATED = "2026-12-14";
+
+/** 공유(카톡·페이스북·X·네이버) 썸네일 — 1200×630 */
+export const OG_IMAGE = {
+  url: `${SITE_URL}/og-image.png`,
+  width: 1200,
+  height: 630,
+  alt: "YourLocation — IP 위치 조회",
+  type: "image/png",
+};
+
 /** 경로 → 정규(canonical) 절대 URL */
 export function canonicalUrl(path: string): string {
   if (!path || path === "/") return SITE_URL;
@@ -51,11 +67,13 @@ export function buildMetadata(input: SeoInput): Metadata {
       description: input.description,
       ...(input.publishedTime ? { publishedTime: input.publishedTime } : {}),
       ...(input.modifiedTime ? { modifiedTime: input.modifiedTime } : {}),
+      images: [OG_IMAGE],
     },
     twitter: {
       card: "summary_large_image",
       title: input.title,
       description: input.description,
+      images: [OG_IMAGE.url],
     },
   };
 }

@@ -45,10 +45,12 @@ const REGISTER_DISMISS_KEY = "yourlocation_register_dismissed";
 const DB_REFRESH_KEY = "yourlocation_db_refreshed";
 
 type HomePageProps = {
+  /** 서버에서 렌더한 SEO 본문(설명·FAQ·내부 링크) — 정보 패널 하단에 표시 */
+  guide?: React.ReactNode;
   initialIp?: string;
 };
 
-export default function HomePage({ initialIp = "" }: HomePageProps) {
+export default function HomePage({ initialIp = "", guide }: HomePageProps) {
   const [clientIp, setClientIp] = useState("");
   const [locationData, setLocationData] = useState<GeoLocationData | null>(
     null,
@@ -520,7 +522,7 @@ export default function HomePage({ initialIp = "" }: HomePageProps) {
 
   return (
     <div className="app-shell bg-white">
-      <Header />
+      <Header asHomeTitle />
 
       <LocationRegisterModal
         open={registerModalOpen}
@@ -673,6 +675,7 @@ export default function HomePage({ initialIp = "" }: HomePageProps) {
               policeStation={showPolice ? policeStation : null}
               policeLoading={showPolice ? policeLoading : false}
             />
+            {guide}
             <div className="mt-4 border-t border-slate-200 pt-4">
               <SiteFooter
                 onEraseData={() => void handleEraseRegistration()}

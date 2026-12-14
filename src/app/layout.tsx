@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { websiteLd, organizationLd } from "@/lib/structured-data";
+import { OG_IMAGE } from "@/lib/seo";
 
 const siteUrl = "https://yourlocation.co.kr";
 
@@ -44,13 +45,27 @@ export const metadata: Metadata = {
     title: "YourLocation - IP 위치 조회",
     description:
       "IP 주소로 위치를 조회하고 위도·경도, 주소, 카카오맵으로 확인하세요.",
+    images: [OG_IMAGE],
   },
   twitter: {
     card: "summary_large_image",
     title: "YourLocation - IP 위치 조회",
     description:
       "IP 주소로 위치를 조회하고 위도·경도, 주소, 카카오맵으로 확인하세요.",
+    images: [OG_IMAGE.url],
   },
+  icons: {
+    icon: [
+      { url: "/icon.svg", type: "image/svg+xml" },
+      { url: "/icon-192.png", type: "image/png", sizes: "192x192" },
+    ],
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180" }],
+  },
+  manifest: "/site.webmanifest",
+  // 구글 서치 콘솔 인증: Vercel 환경변수 GOOGLE_SITE_VERIFICATION에 코드만 넣으면 자동 적용
+  ...(process.env.GOOGLE_SITE_VERIFICATION
+    ? { verification: { google: process.env.GOOGLE_SITE_VERIFICATION } }
+    : {}),
   category: "technology",
 };
 
@@ -97,9 +112,6 @@ export default function RootLayout({
           crossOrigin=""
           href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css"
         />
-        <link rel="icon" href="/icon.svg" type="image/svg+xml" />
-        <link rel="apple-touch-icon" href="/icon.svg" />
-        <link rel="manifest" href="/site.webmanifest" />
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}

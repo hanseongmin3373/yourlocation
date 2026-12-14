@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import HomePage from "@/components/HomePage";
+import HomeGuide, { HOME_FAQ } from "@/components/HomeGuide";
+import { faqPageLd } from "@/lib/structured-data";
 import { getPreferredClientIp } from "@/lib/client-ip";
 import { SITE_URL } from "@/lib/seo";
 
@@ -13,5 +15,13 @@ export default async function Page() {
   const headerList = await headers();
   const initialIp = getPreferredClientIp(headerList) ?? "";
 
-  return <HomePage initialIp={initialIp} />;
+  return (
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(faqPageLd(HOME_FAQ)) }}
+      />
+      <HomePage initialIp={initialIp} guide={<HomeGuide />} />
+    </>
+  );
 }
