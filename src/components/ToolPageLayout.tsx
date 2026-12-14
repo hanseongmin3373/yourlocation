@@ -8,6 +8,8 @@ interface ToolPageLayoutProps {
   description: string;
   children: React.ReactNode;
   defaultIp?: string;
+  /** 서버 렌더 설명·FAQ (도구 아래 표시) */
+  guide?: React.ReactNode;
 }
 
 export default function ToolPageLayout({
@@ -15,6 +17,7 @@ export default function ToolPageLayout({
   description,
   children,
   defaultIp,
+  guide,
 }: ToolPageLayoutProps) {
   return (
     <div className="min-h-screen bg-gradient-to-b from-slate-50 to-white">
@@ -37,6 +40,7 @@ export default function ToolPageLayout({
         </section>
 
         {children}
+        {guide}
       </main>
 
       <SiteFooter />
