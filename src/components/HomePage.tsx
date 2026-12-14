@@ -254,6 +254,16 @@ export default function HomePage({ initialIp = "", guide }: HomePageProps) {
 
         if (clientIp && isOwnIpQuery(query, clientIp)) {
           setInfoTitle("내 IP 위치");
+          // 내 IP를 검색하면 GPS로 한 번 더 확인 (브라우저 위치 권한 창으로 동의)
+          // — 남의 IP·주소 검색에는 GPS를 쓰지 않는다(내 기기 위치와 무관)
+          if (typeof navigator !== "undefined" && navigator.geolocation) {
+            try {
+              await loadGpsOverlay(query);
+              return;
+            } catch {
+              // 거부·실패 시 아래 IP 추정으로 표시
+            }
+          }
           const data = await loadIpLocation(query);
           setInfoTitle(
             data.userVerified
@@ -299,7 +309,7 @@ export default function HomePage({ initialIp = "", guide }: HomePageProps) {
         setLoading(false);
       }
     },
-    [applyLocation, clientIp, fetchRemoteIp, loadIpLocation],
+    [applyLocation, clientIp, fetchRemoteIp, loadIpLocation, loadGpsOverlay],
   );
 
   const handleRequestLocation = useCallback(async () => {
