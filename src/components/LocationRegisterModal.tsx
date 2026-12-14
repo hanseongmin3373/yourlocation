@@ -361,7 +361,6 @@ export default function LocationRegisterModal({
           <button
             type="button"
             onClick={handleClose}
-            disabled={loading}
             className="text-sm text-slate-500 hover:text-slate-800"
           >
             [닫기]

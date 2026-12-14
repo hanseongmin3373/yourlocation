@@ -74,6 +74,10 @@ export default function HomePage({ initialIp = "", guide }: HomePageProps) {
   const [resolvedVia, setResolvedVia] = useState<LocationResolvedVia | undefined>();
   const [gpsFailed, setGpsFailed] = useState(false);
   const autoGpsRequested = useRef(false);
+  /** 사용자가 직접 [등록]을 눌렀을 때만 GPS 요청 (첫 진입 시 자동 GPS 금지) */
+  const userOpenedRegister = useRef(false);
+  /** 첫 IP 조회가 끝나기 전에 사용자가 검색하면, 늦게 온 첫 결과로 덮어쓰지 않음 */
+  const userSearchedRef = useRef(false);
   const skipAutoGps = useRef(false);
   const showPoliceRef = useRef(false);
 
@@ -210,6 +214,7 @@ export default function HomePage({ initialIp = "", guide }: HomePageProps) {
 
   const handleSearch = useCallback(
     async (query: string, type: SearchQueryType) => {
+      userSearchedRef.current = true;
       setLoading(true);
       setError(null);
 
@@ -385,6 +390,7 @@ export default function HomePage({ initialIp = "", guide }: HomePageProps) {
     setAddressSearchOnly(false);
     skipAutoGps.current = false;
     autoGpsRequested.current = false;
+    userOpenedRegister.current = true;
     setRegisterModalOpen(true);
   }, []);
 
@@ -396,15 +402,13 @@ export default function HomePage({ initialIp = "", guide }: HomePageProps) {
   useEffect(() => {
     const registered = getLocationConsent() === "registered";
     setIsLocationRegistered(registered);
-    const dismissed =
-      typeof sessionStorage !== "undefined" &&
-      sessionStorage.getItem(REGISTER_DISMISS_KEY) === "1";
-    setRegisterModalOpen(!registered && !dismissed);
+    // 첫 화면을 막지 않는다 — 위치 등록은 정보 패널의 [등록] 버튼으로 (선택)
   }, []);
 
   useEffect(() => {
     if (
       !registerModalOpen ||
+      !userOpenedRegister.current ||
       isLocationRegistered ||
       autoGpsRequested.current ||
       skipAutoGps.current ||
@@ -440,37 +444,33 @@ export default function HomePage({ initialIp = "", guide }: HomePageProps) {
         setClientIp(ip);
 
         const registered = getLocationConsent() === "registered";
-        const dismissed =
-          typeof sessionStorage !== "undefined" &&
-          sessionStorage.getItem(REGISTER_DISMISS_KEY) === "1";
 
-        if (!registered && !dismissed) {
-          setRegisterModalOpen(true);
-        }
-
-        setLoading(true);
+        // 검색창은 잠그지 않는다(loading 미사용) — 결과 패널만 로딩 표시
+        setGeoLoading(true);
         setError(null);
         setInfoTitle("위치 확인 중…");
 
         try {
-          const data = await loadIpLocation(ip);
-          if (!cancelled && data.userVerified) {
+          const result = await resolveIpLocation(ip);
+          if (cancelled || userSearchedRef.current) return;
+          applyLocation(result.data, result.remaining);
+          setResolvedVia("ip");
+          setGpsFailed(false);
+          const data = result.data;
+          if (data.userVerified) {
             markLocationRegistered();
             setIsLocationRegistered(true);
             setInfoTitle("내 IP 위치 (확인됨 · 오차 없음)");
-          } else if (!cancelled && registered && !data.userVerified) {
-            clearLocationConsent();
-            setIsLocationRegistered(false);
-            skipAutoGps.current = true;
-            autoGpsRequested.current = false;
-            setAddressSearchOnly(true);
-            setRegisterModalOpen(true);
-            setRegisterError(
-              "저장된 주소 확인이 필요합니다. 아래에서 실제 도로명·지번을 검색해 등록해 주세요.",
-            );
+          } else {
+            setInfoTitle("IP 위치 (ipinfo · crowd DB)");
+            if (registered) {
+              // 저장된 등록이 DB에 없으면 표시만 해제 — 창을 강제로 띄우지 않음
+              clearLocationConsent();
+              setIsLocationRegistered(false);
+            }
           }
         } catch (err) {
-          if (!cancelled) {
+          if (!cancelled && !userSearchedRef.current) {
             setError(
               err instanceof Error
                 ? err.message
@@ -478,7 +478,7 @@ export default function HomePage({ initialIp = "", guide }: HomePageProps) {
             );
           }
         } finally {
-          if (!cancelled) setLoading(false);
+          if (!cancelled) setGeoLoading(false);
         }
       } catch {
         if (!cancelled) {
@@ -490,7 +490,7 @@ export default function HomePage({ initialIp = "", guide }: HomePageProps) {
     return () => {
       cancelled = true;
     };
-  }, [loadIpLocation, initialIp]);
+  }, [applyLocation, initialIp]);
 
   const isPrecise = Boolean(locationData && isPreciseLocation(locationData));
   const accuracyExceeded =

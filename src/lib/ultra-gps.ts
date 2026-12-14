@@ -10,10 +10,14 @@ const FAST_GPS_OPTS: PositionOptions = {
   maximumAge: 120_000,
 };
 
+/**
+ * 등록 GPS — 빠른 순서로 시도.
+ * 1) 최근 위치 캐시/와이파이 기반(보통 1초 이내) → 2) 고정밀 GPS 1회.
+ * 최악의 경우도 약 11초 (기존 24초+).
+ */
 const REGISTER_GPS_ATTEMPTS: PositionOptions[] = [
-  { enableHighAccuracy: true, timeout: 7000, maximumAge: 60_000 },
-  { enableHighAccuracy: false, timeout: 7000, maximumAge: 300_000 },
-  { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 },
+  { enableHighAccuracy: false, timeout: 3000, maximumAge: 300_000 },
+  { enableHighAccuracy: true, timeout: 8000, maximumAge: 60_000 },
 ];
 
 function getCurrentPositionOnce(
@@ -131,7 +135,7 @@ export async function getRegisterGpsPosition(): Promise<GeolocationPosition> {
 
 /** 다중 GPS 샘플 중 최고 정밀 좌표 선택 */
 export function getUltraPrecisePosition(): Promise<GeolocationPosition> {
-  return watchBestPosition(GPS_OPTS, 4, 25, 14000);
+  return watchBestPosition(GPS_OPTS, 3, 30, 8000);
 }
 
 /** 백그라운드 GPS — IP 결과 표시 후 정밀 보정용 */
