@@ -35,10 +35,15 @@ import {
 } from "@/lib/geo-accuracy";
 import type { SearchQueryType } from "@/lib/ip-validation";
 import {
+  clearGpsConsent,
   clearLocationConsent,
+  fetchServerGpsConsent,
   getLocationConsent,
+  hasLocalGpsConsent,
   markLocationRegistered,
+  saveGpsConsent,
 } from "@/lib/location-consent";
+import GpsConsentDialog from "@/components/GpsConsentDialog";
 import type { GeoLocationData, MapPosition, PoliceStationInfo } from "@/lib/types";
 
 const REGISTER_DISMISS_KEY = "yourlocation_register_dismissed";
@@ -82,6 +87,41 @@ export default function HomePage({ initialIp = "", guide }: HomePageProps) {
   const userSearchedRef = useRef(false);
   /** GPS 결과가 이미 표시됐으면 늦게 온 첫 IP 결과로 덮어쓰지 않음 */
   const gpsAppliedRef = useRef(false);
+  /** GPS 동의 창 — 열려 있는 동안 응답을 기다리는 resolve */
+  const [gpsConsentOpen, setGpsConsentOpen] = useState(false);
+  const gpsConsentResolve = useRef<((agreed: boolean) => void) | null>(null);
+  const sessionGpsConsent = useRef(false);
+
+  /** GPS를 쓰기 전 반드시 호출 — 동의가 없으면 동의 창을 띄우고 결과를 기다림 */
+  const consentIpRef = useRef("");
+  /** 접속 직후 미리 받아 둔 서버 동의 여부 (버튼 클릭 시 대기 없이 판단) */
+  const serverConsentRef = useRef<Promise<boolean> | null>(null);
+
+  const requestGpsConsent = useCallback(async (): Promise<boolean> => {
+    const ip = consentIpRef.current;
+    if (sessionGpsConsent.current || hasLocalGpsConsent(ip)) return true;
+    const onServer = await (serverConsentRef.current ?? fetchServerGpsConsent(ip));
+    if (onServer) {
+      sessionGpsConsent.current = true;
+      return true;
+    }
+    // 이 IP에서 처음 — 팝업으로 동의를 받는다
+    return new Promise<boolean>((resolve) => {
+      gpsConsentResolve.current?.(false);
+      gpsConsentResolve.current = resolve;
+      setGpsConsentOpen(true);
+    });
+  }, []);
+
+  const answerGpsConsent = useCallback((agreed: boolean) => {
+    if (agreed) {
+      sessionGpsConsent.current = true;
+      void saveGpsConsent(consentIpRef.current);
+    }
+    setGpsConsentOpen(false);
+    gpsConsentResolve.current?.(agreed);
+    gpsConsentResolve.current = null;
+  }, []);
   const skipAutoGps = useRef(false);
   const showPoliceRef = useRef(false);
 
@@ -256,7 +296,11 @@ export default function HomePage({ initialIp = "", guide }: HomePageProps) {
           setInfoTitle("내 IP 위치");
           // 내 IP를 검색하면 GPS로 한 번 더 확인 (브라우저 위치 권한 창으로 동의)
           // — 남의 IP·주소 검색에는 GPS를 쓰지 않는다(내 기기 위치와 무관)
-          if (typeof navigator !== "undefined" && navigator.geolocation) {
+          if (
+            typeof navigator !== "undefined" &&
+            navigator.geolocation &&
+            (await requestGpsConsent())
+          ) {
             try {
               await loadGpsOverlay(query);
               return;
@@ -309,7 +353,14 @@ export default function HomePage({ initialIp = "", guide }: HomePageProps) {
         setLoading(false);
       }
     },
-    [applyLocation, clientIp, fetchRemoteIp, loadIpLocation, loadGpsOverlay],
+    [
+      applyLocation,
+      clientIp,
+      fetchRemoteIp,
+      loadIpLocation,
+      loadGpsOverlay,
+      requestGpsConsent,
+    ],
   );
 
   const handleRequestLocation = useCallback(async () => {
@@ -391,6 +442,9 @@ export default function HomePage({ initialIp = "", guide }: HomePageProps) {
     try {
       await fetch("/api/location-register", { method: "DELETE" });
       clearLocationConsent();
+      void clearGpsConsent();
+      sessionGpsConsent.current = false;
+      serverConsentRef.current = null;
       sessionStorage.removeItem(DB_REFRESH_KEY);
       setIsLocationRegistered(false);
       setRegisterModalOpen(true);
@@ -409,16 +463,18 @@ export default function HomePage({ initialIp = "", guide }: HomePageProps) {
     setRegisterModalOpen(true);
   }, []);
 
-  const handleCurrentLocation = useCallback(() => {
+  const handleCurrentLocation = useCallback(async () => {
     // 첫 IP 확인 전에 눌러도 서버가 본 IP로 바로 시작
     const ip = clientIp || initialIp;
     if (!ip) return;
+    if (!consentIpRef.current) consentIpRef.current = ip;
+    if (!(await requestGpsConsent())) return;
     void loadGpsOverlay(ip).catch((err) => {
       setError(
         err instanceof Error ? err.message : "GPS 위치를 가져올 수 없습니다.",
       );
     });
-  }, [clientIp, initialIp, loadGpsOverlay]);
+  }, [clientIp, initialIp, loadGpsOverlay, requestGpsConsent]);
 
   useEffect(() => {
     const registered = getLocationConsent() === "registered";
@@ -441,12 +497,15 @@ export default function HomePage({ initialIp = "", guide }: HomePageProps) {
     }
 
     autoGpsRequested.current = true;
-    void handleRequestLocation();
+    void (async () => {
+      if (await requestGpsConsent()) void handleRequestLocation();
+    })();
   }, [
     registerModalOpen,
     isLocationRegistered,
     clientIp,
     handleRequestLocation,
+    requestGpsConsent,
   ]);
 
   useEffect(() => {
@@ -463,6 +522,10 @@ export default function HomePage({ initialIp = "", guide }: HomePageProps) {
         }
 
         setClientIp(ip);
+        consentIpRef.current = ip;
+        if (!hasLocalGpsConsent(ip)) {
+          serverConsentRef.current = fetchServerGpsConsent(ip);
+        }
 
         const registered = getLocationConsent() === "registered";
 
@@ -545,6 +608,12 @@ export default function HomePage({ initialIp = "", guide }: HomePageProps) {
     <div className="app-shell bg-white">
       <Header asHomeTitle />
 
+      <GpsConsentDialog
+        open={gpsConsentOpen}
+        onAgree={() => answerGpsConsent(true)}
+        onCancel={() => answerGpsConsent(false)}
+      />
+
       <LocationRegisterModal
         open={registerModalOpen}
         clientIp={clientIp}
@@ -576,7 +645,7 @@ export default function HomePage({ initialIp = "", guide }: HomePageProps) {
                 </p>
               )}
               <CurrentLocationButton
-                onLocate={handleCurrentLocation}
+                onLocate={() => void handleCurrentLocation()}
                 loading={gpsLoading}
               />
             </div>

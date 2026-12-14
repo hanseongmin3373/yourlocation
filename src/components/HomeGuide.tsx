@@ -1,6 +1,5 @@
 import Link from "next/link";
 import type { FaqItem } from "@/lib/structured-data";
-import { LANDING_USE_CASES } from "@/lib/landing/use-cases";
 import { LANDING_ISPS } from "@/lib/landing/isps";
 
 /**
@@ -46,22 +45,6 @@ export default function HomeGuide() {
           여러 데이터베이스를 종합한 추정값입니다. 화면에 표시되는 오차 범위를
           함께 참고하세요.
         </p>
-      </section>
-
-      <section>
-        <h2 className="text-base font-bold text-slate-900">용도별 가이드</h2>
-        <ul className="mt-2 grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-2">
-          {LANDING_USE_CASES.map((e) => (
-            <li key={e.slug}>
-              <Link
-                href={`/ip-location/${e.slug}`}
-                className="text-blue-700 hover:underline"
-              >
-                {e.breadcrumbLabel}
-              </Link>
-            </li>
-          ))}
-        </ul>
       </section>
 
       <section>

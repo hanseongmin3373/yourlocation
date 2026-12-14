@@ -87,3 +87,11 @@ model MylocationProbe {
 
   @@index([probedAt(sort: Desc)])
 }
+
+/// GPS 위치 이용 동의 기록 — 한 번 동의한 IP는 다시 묻지 않음
+model GpsConsent {
+  ip          String   @id
+  version     Int      @default(1)
+  consentedAt DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
