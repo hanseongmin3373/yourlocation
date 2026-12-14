@@ -29,7 +29,7 @@ export default function CurrentLocationButton({
           clipRule="evenodd"
         />
       </svg>
-      {loading ? "GPS·IP 확인 중..." : "GPS 다시 확인"}
+      {loading ? "GPS 확인 중..." : "GPS로 내 위치 찾기"}
     </button>
   );
 }

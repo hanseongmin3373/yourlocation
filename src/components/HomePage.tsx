@@ -58,6 +58,8 @@ export default function HomePage({ initialIp = "", guide }: HomePageProps) {
   const [mapPosition, setMapPosition] = useState<MapPosition | null>(null);
   const [loading, setLoading] = useState(false);
   const [geoLoading, setGeoLoading] = useState(false);
+  /** GPS 버튼 전용 로딩 — 첫 IP 조회 중에도 GPS 버튼은 누를 수 있게 분리 */
+  const [gpsLoading, setGpsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [infoTitle, setInfoTitle] = useState("위치 정보");
   const [showPolice, setShowPolice] = useState(false);
@@ -78,6 +80,8 @@ export default function HomePage({ initialIp = "", guide }: HomePageProps) {
   const userOpenedRegister = useRef(false);
   /** 첫 IP 조회가 끝나기 전에 사용자가 검색하면, 늦게 온 첫 결과로 덮어쓰지 않음 */
   const userSearchedRef = useRef(false);
+  /** GPS 결과가 이미 표시됐으면 늦게 온 첫 IP 결과로 덮어쓰지 않음 */
+  const gpsAppliedRef = useRef(false);
   const skipAutoGps = useRef(false);
   const showPoliceRef = useRef(false);
 
@@ -177,10 +181,11 @@ export default function HomePage({ initialIp = "", guide }: HomePageProps) {
 
   const loadGpsOverlay = useCallback(
     async (ip: string) => {
-      setGeoLoading(true);
+      setGpsLoading(true);
       setError(null);
       try {
         const result = await resolveGpsOverlay(ip);
+        gpsAppliedRef.current = true;
         applyLocation(result.data, result.remaining);
         setResolvedVia("gps");
         setGpsFailed(false);
@@ -190,7 +195,7 @@ export default function HomePage({ initialIp = "", guide }: HomePageProps) {
         setGpsFailed(true);
         throw err;
       } finally {
-        setGeoLoading(false);
+        setGpsLoading(false);
       }
     },
     [applyLocation],
@@ -395,9 +400,15 @@ export default function HomePage({ initialIp = "", guide }: HomePageProps) {
   }, []);
 
   const handleCurrentLocation = useCallback(() => {
-    if (!clientIp) return;
-    void loadGpsOverlay(clientIp);
-  }, [clientIp, loadGpsOverlay]);
+    // 첫 IP 확인 전에 눌러도 서버가 본 IP로 바로 시작
+    const ip = clientIp || initialIp;
+    if (!ip) return;
+    void loadGpsOverlay(ip).catch((err) => {
+      setError(
+        err instanceof Error ? err.message : "GPS 위치를 가져올 수 없습니다.",
+      );
+    });
+  }, [clientIp, initialIp, loadGpsOverlay]);
 
   useEffect(() => {
     const registered = getLocationConsent() === "registered";
@@ -452,7 +463,7 @@ export default function HomePage({ initialIp = "", guide }: HomePageProps) {
 
         try {
           const result = await resolveIpLocation(ip);
-          if (cancelled || userSearchedRef.current) return;
+          if (cancelled || userSearchedRef.current || gpsAppliedRef.current) return;
           applyLocation(result.data, result.remaining);
           setResolvedVia("ip");
           setGpsFailed(false);
@@ -555,8 +566,8 @@ export default function HomePage({ initialIp = "", guide }: HomePageProps) {
                 </p>
               )}
               <CurrentLocationButton
-                onLocate={() => void handleCurrentLocation()}
-                loading={geoLoading}
+                onLocate={handleCurrentLocation}
+                loading={gpsLoading}
               />
             </div>
           </div>
@@ -669,7 +680,7 @@ export default function HomePage({ initialIp = "", guide }: HomePageProps) {
           <div className="app-split-info-scroll p-3 sm:p-4">
             <LocationInfo
               data={locationData}
-              loading={loading || geoLoading}
+              loading={loading || geoLoading || gpsLoading}
               title={infoTitle}
               showPolice={showPolice}
               policeStation={showPolice ? policeStation : null}

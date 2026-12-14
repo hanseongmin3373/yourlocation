@@ -93,8 +93,11 @@ export async function resolveIpLocation(
 export async function resolveGpsOverlay(
   ip: string,
 ): Promise<BestLocationResult> {
-  const ipResult = await fetchIpGeolocation(ip);
-  const gpsResult = await fetchOwnIpWithGps(ip, { fast: true });
+  // IP 메타 조회와 GPS 측정을 동시에 — GPS 권한 요청이 즉시 뜨게
+  const [ipResult, gpsResult] = await Promise.all([
+    fetchIpGeolocation(ip),
+    fetchOwnIpWithGps(ip, { fast: true }),
+  ]);
   const data = ipResult?.data
     ? mergeGpsWithIpMeta(gpsResult.data, ipResult.data)
     : { ...gpsResult.data, resolvedVia: "gps" as const };
